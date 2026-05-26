@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sintetizador de Bessel</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@300;400;500;700&display=swap');
+  :root {
+    --bg:#0a0c10; --surface:#111318; --panel:#181c22; --border:#252a35;
+    --accent:#00d4aa; --accent2:#7c6aff; --amber:#ffb830; --danger:#ff4f6a;
+    --text:#e8eaf0; --muted:#5a6070;
+    --mono:'JetBrains Mono',monospace; --sans:'Space Grotesk',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;
+       padding:24px 16px 48px}
+  header{text-align:center;margin-bottom:28px}
+  header h1{font-size:26px;font-weight:700;letter-spacing:-.5px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+  header p{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px;letter-spacing:1px}
+  .layout{display:grid;grid-template-columns:1fr 320px;gap:16px;width:100%;max-width:1100px}
+  .col-left,.col-right{display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}
+  .card-title{font-family:var(--mono);font-size:10px;letter-spacing:2px;text-transform:uppercase;
+              color:var(--muted);margin-bottom:16px}
+  .card-title span{color:var(--accent)}
+  #spectrum-canvas{width:100%;height:220px;display:block}
+  #wave-canvas{width:100%;height:110px;display:block}
+  .param-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}
+  .param{display:flex;flex-direction:column;gap:6px}
+  .param-label{display:flex;justify-content:space-between;align-items:baseline}
+  .param-name{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.5px}
+  .param-value{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--accent)}
+  .param-eq{font-family:var(--mono);font-size:9px;color:var(--muted);margin-top:-2px}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;
+    background:var(--border);border-radius:2px;outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;
+    background:var(--accent);border-radius:50%;transition:transform .1s}
+  input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.2)}
+  input[type=range].amber::-webkit-slider-thumb{background:var(--amber)}
+  input[type=range].violet::-webkit-slider-thumb{background:var(--accent2)}
+  input[type=range].danger::-webkit-slider-thumb{background:var(--danger)}
+  .formula-box{background:var(--panel);border:1px solid var(--border);
+    border-left:3px solid var(--accent2);border-radius:8px;padding:12px 14px;
+    font-family:var(--mono);font-size:12px;line-height:1.8;color:var(--text)}
+  .formula-box .hl{color:var(--accent);font-weight:600}
+  .formula-box .hl2{color:var(--accent2);font-weight:600}
+  .formula-box .hl3{color:var(--amber);font-weight:600}
+  /* Teclado */
+  .keyboard-wrap{overflow-x:auto;padding-bottom:4px}
+  .keyboard{display:flex;position:relative;height:120px;width:max-content;user-select:none}
+  .key{width:38px;height:120px;background:#f0ede8;border:1px solid #aaa;
+       border-top:none;border-radius:0 0 6px 6px;cursor:pointer;position:relative;
+       display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+       padding-bottom:5px;flex-shrink:0;transition:background .04s,transform .04s}
+  .key:active,.key.active{background:var(--accent);transform:scaleY(.97);transform-origin:top}
+  .key-note{font-family:var(--mono);font-size:8px;color:#999;line-height:1.2}
+  .key-kb{font-family:var(--mono);font-size:11px;font-weight:600;color:#555;
+          background:rgba(0,0,0,.08);border-radius:3px;padding:1px 4px;margin-top:1px}
+  .key.active .key-note{color:#003}
+  .key.active .key-kb{color:#003;background:rgba(0,0,0,.15)}
+  .key.black{width:24px;height:74px;background:#1a1a2e;border:1px solid #111;
+             position:absolute;z-index:2;border-radius:0 0 4px 4px;padding-bottom:4px;
+             transition:background .04s,transform .04s}
+  .key.black .key-note{color:#555;font-size:7px}
+  .key.black .key-kb{color:#888;background:rgba(255,255,255,.1);font-size:9px}
+  .key.black:active,.key.black.active{background:var(--accent2)}
+  .key.black.active .key-note{color:#ddf}
+  .key.black.active .key-kb{color:#fff;background:rgba(255,255,255,.2)}
+  .kb-legend{display:flex;gap:12px;margin-top:10px;flex-wrap:wrap}
+  .kb-legend span{display:flex;align-items:center;gap:6px;
+                  font-family:var(--mono);font-size:10px;color:var(--muted)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:2px}
+  #status{font-family:var(--mono);font-size:11px;color:var(--muted);
+          padding:6px 0;min-height:22px;margin-top:8px}
+  #status.playing{color:var(--accent)}
+  #status.error{color:var(--danger)}
+  #synth-btn{width:100%;padding:14px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    color:#000;font-family:var(--mono);font-size:13px;font-weight:600;
+    letter-spacing:1px;border:none;border-radius:10px;cursor:pointer;
+    transition:opacity .2s,transform .1s}
+  #synth-btn:hover{opacity:.9}
+  #synth-btn:active{transform:scale(.98)}
+  #synth-btn:disabled{opacity:.4;cursor:not-allowed}
+  .ratio-display{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .ratio-pill{background:var(--panel);border:1px solid var(--border);border-radius:20px;
+    padding:3px 10px;font-family:var(--mono);font-size:10px;color:var(--muted);
+    cursor:pointer;transition:border-color .15s,color .15s}
+  .ratio-pill:hover,.ratio-pill.active{border-color:var(--accent2);color:var(--accent2)}
+  .jn-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px}
+  .jn-table th{color:var(--muted);text-align:left;padding:4px 6px;border-bottom:1px solid var(--border)}
+  .jn-table td{padding:3px 6px;border-bottom:1px solid #1a1e26;color:var(--text)}
+  .jn-table .pos{color:var(--accent)}
+  .jn-table .neg{color:var(--danger)}
+  .jn-table .small{color:var(--muted)}
+  @media(max-width:800px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sintetizador de Bessel</h1>
+  <p>SÍNTESIS ADITIVA NO LINEAL · IDENTIDAD DE JACOBI–ANGER · J_n(I)</p>
+</header>
+
+<div class="layout">
+  <div class="col-left">
+    <div class="card">
+      <div class="card-title">Espectro de amplitud — <span>J_n(I)</span></div>
+      <canvas id="spectrum-canvas"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-title">Señal en el tiempo — <span>y(t)</span></div>
+      <canvas id="wave-canvas"></canvas>
+    </div>
+    <div class="card">
+      <div class="card-title">Fundamento matemático</div>
+      <div class="formula-box">
+        <div>Identidad de <span class="hl2">Jacobi–Anger</span>:</div>
+        <div style="margin:4px 0 8px 12px">e<sup>iI·sinθ</sup> = Σ <span class="hl2">J_n(I)</span> · e<sup>inθ</sup></div>
+        <div>Señal sintetizada:</div>
+        <div style="margin:4px 0 8px 12px">y(t) = Σ <span class="hl2">J_n(I)</span> · sin(2π(<span class="hl">fc</span> + n·<span class="hl3">fm</span>)·t)</div>
+        <div style="color:var(--muted);font-size:10px">
+          Armónicos en fc ± n·fm con amplitud exacta J_n(I).<br>
+          Propiedad: Σ J_n²(I) = 1 → energía conservada para todo I.
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Teclado — <span>QWERTYUIOP</span> blancas · <span>ASDFGHJ</span> negras</div>
+      <div class="keyboard-wrap">
+        <div class="keyboard" id="keyboard"></div>
+      </div>
+      <div class="kb-legend">
+        <span><span class="dot" style="background:var(--accent)"></span>Blancas: Q W E R T Y U I O P</span>
+        <span><span class="dot" style="background:var(--accent2)"></span>Negras: A S D F G H J</span>
+      </div>
+      <div id="status">Toca una tecla o haz clic en el piano</div>
+    </div>
+  </div>
+
+  <div class="col-right">
+    <div class="card">
+      <div class="card-title">Parámetros de modulación</div>
+      <div class="param-grid">
+        <div class="param">
+          <div class="param-label"><span class="param-name">Índice I</span><span class="param-value" id="val-I">2.0</span></div>
+          <div class="param-eq">Ancho de banda</div>
+          <input type="range" min="0" max="10" step="0.1" value="2.0" id="sl-I" class="violet" oninput="updateParam('I',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">Ratio fm/fc</span><span class="param-value" id="val-ratio">1.00</span></div>
+          <div class="param-eq">Relación moduladora</div>
+          <input type="range" min="0.1" max="8" step="0.1" value="1.0" id="sl-ratio" oninput="updateParam('ratio',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">fc manual (Hz)</span><span class="param-value" id="val-fc">440</span></div>
+          <div class="param-eq">La4 = 440 Hz</div>
+          <input type="range" min="55" max="2000" step="1" value="440" id="sl-fc" class="amber" oninput="updateParam('fc',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">Armónicos N</span><span class="param-value" id="val-N">10</span></div>
+          <div class="param-eq">n = −N..N</div>
+          <input type="range" min="2" max="20" step="1" value="10" id="sl-N" oninput="updateParam('N',this.value)">
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <div class="param-name" style="margin-bottom:6px">Ratios clásicos:</div>
+        <div class="ratio-display">
+          <span class="ratio-pill active" data-r="1">1:1</span>
+          <span class="ratio-pill" data-r="1.5">3:2</span>
+          <span class="ratio-pill" data-r="2">2:1</span>
+          <span class="ratio-pill" data-r="3">3:1</span>
+          <span class="ratio-pill" data-r="0.5">1:2</span>
+          <span class="ratio-pill" data-r="1.414">√2</span>
+          <span class="ratio-pill" data-r="2.71828">e</span>
+          <span class="ratio-pill" data-r="3.14159">π</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Envolvente ADSR</div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="param">
+          <div class="param-label"><span class="param-name">Attack (s)</span><span class="param-value" id="val-A">0.050</span></div>
+          <input type="range" min="0.001" max="1" step="0.001" value="0.05" id="sl-A" class="amber" oninput="updateParam('A',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">Decay (s)</span><span class="param-value" id="val-D">0.100</span></div>
+          <input type="range" min="0.001" max="1" step="0.001" value="0.1" id="sl-D" class="amber" oninput="updateParam('D',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">Sustain</span><span class="param-value" id="val-S">0.70</span></div>
+          <input type="range" min="0" max="1" step="0.01" value="0.7" id="sl-S" class="amber" oninput="updateParam('S',this.value)">
+        </div>
+        <div class="param">
+          <div class="param-label"><span class="param-name">Release (s)</span><span class="param-value" id="val-R">0.30</span></div>
+          <input type="range" min="0.01" max="2" step="0.01" value="0.3" id="sl-R" class="danger" oninput="updateParam('R',this.value)">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Coeficientes <span>J_n(I)</span> activos</div>
+      <div style="max-height:200px;overflow-y:auto">
+        <table class="jn-table">
+          <thead><tr><th>n</th><th>Hz</th><th>J_n(I)</th><th>Energía</th></tr></thead>
+          <tbody id="jn-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <button id="synth-btn" onclick="playCurrent()">▶ TOCAR NOTA ACTUAL</button>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+// ESTADO
+// ════════════════════════════════════════════════════════════════
+const state = { fc:440, ratio:1.0, I:2.0, N:10, attack:0.05, decay:0.1, sustain:0.7, release:0.3 };
+
+// ════════════════════════════════════════════════════════════════
+// BESSEL J_n(x) — serie de Taylor
+// ════════════════════════════════════════════════════════════════
+const _fact = [1];
+for (let i=1; i<=40; i++) _fact[i] = _fact[i-1] * i;
+
+function besselJ(n, x) {
+  const an = Math.abs(n);
+  const hx = x / 2;
+  let r = 0;
+  for (let m = 0; m < 25; m++) {
+    const num = (m%2===0?1:-1) * Math.pow(hx, 2*m + an);
+    const den = _fact[m] * (_fact[m+an] || Infinity);
+    r += num / den;
+  }
+  return (n < 0 && an%2===1) ? -r : r;
+}
+
+function getCoeffs(fc, ratio, I, N) {
+  const fm = fc * ratio;
+  const out = [];
+  for (let n = -N; n <= N; n++) {
+    const jn = besselJ(n, I);
+    const freq = fc + n * fm;
+    if (freq > 0) out.push({ n, jn, freq });
+  }
+  return out;
+}
+
+// ════════════════════════════════════════════════════════════════
+// PARÁMETROS — actualización sin bloqueo
+// ════════════════════════════════════════════════════════════════
+const PMAP = {
+  I:     ['I',       'val-I',     v=>v.toFixed(1)],
+  ratio: ['ratio',   'val-ratio', v=>v.toFixed(2)],
+  fc:    ['fc',      'val-fc',    v=>Math.round(v)],
+  N:     ['N',       'val-N',     v=>Math.round(v)],
+  A:     ['attack',  'val-A',     v=>v.toFixed(3)],
+  D:     ['decay',   'val-D',     v=>v.toFixed(3)],
+  S:     ['sustain', 'val-S',     v=>v.toFixed(2)],
+  R:     ['release', 'val-R',     v=>v.toFixed(2)],
+};
+let _raf = null;
+function updateParam(key, val) {
+  val = parseFloat(val);
+  const [sk, id, fmt] = PMAP[key];
+  state[sk] = val;
+  document.getElementById(id).textContent = fmt(val);  // inmediato
+  if (!_raf) _raf = requestAnimationFrame(() => { _raf = null; redraw(); });
+}
+
+// ════════════════════════════════════════════════════════════════
+// CANVAS — espectro y onda
+// ════════════════════════════════════════════════════════════════
+function drawSpectrum() {
+  const cv = document.getElementById('spectrum-canvas');
+  const dpr = devicePixelRatio||1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+
+  const coeffs = getCoeffs(state.fc, state.ratio, state.I, state.N);
+  if (!coeffs.length) return;
+  const freqs = coeffs.map(c=>c.freq);
+  const fmin = Math.min(...freqs), fmax = Math.max(...freqs);
+  const maxA = Math.max(...coeffs.map(c=>Math.abs(c.jn)), 0.01);
+  const pad = {l:50,r:20,t:20,b:40};
+  const pW = W-pad.l-pad.r, pH = H-pad.t-pad.b;
+  const midY = pad.t + pH/2;
+  const fRange = fmax-fmin || 1;
+
+  // grid
+  ctx.strokeStyle='#252a35'; ctx.lineWidth=0.5;
+  [-1,-.5,0,.5,1].forEach(v=>{
+    const y = midY - v*(pH/2);
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(W-pad.r,y); ctx.stroke();
+  });
+  ctx.strokeStyle='#3a4050'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(pad.l,midY); ctx.lineTo(W-pad.r,midY); ctx.stroke();
+
+  // etiquetas Y
+  ctx.fillStyle='#5a6070'; ctx.font='10px JetBrains Mono,monospace'; ctx.textAlign='right';
+  [['1.0',pad.t+4],['0',midY+4],['-1.0',pad.t+pH+4]].forEach(([t,y])=>ctx.fillText(t,pad.l-6,y));
+
+  // barras
+  coeffs.forEach(({n,jn,freq})=>{
+    const x = pad.l + ((freq-fmin)/fRange)*pW;
+    const bH = (Math.abs(jn)/maxA)*(pH/2);
+    const alpha = 0.3 + 0.7*Math.abs(jn)/maxA;
+    ctx.fillStyle = jn>=0 ? `rgba(0,212,170,${alpha})` : `rgba(255,79,106,${alpha})`;
+    ctx.fillRect(x-5, jn>=0?midY-bH:midY, 10, bH);
+    if (Math.abs(jn)>0.02) {
+      ctx.fillStyle='#5a6070'; ctx.font='8px JetBrains Mono,monospace'; ctx.textAlign='center';
+      ctx.fillText(`n=${n}`, x, pad.t+pH+20);
+      ctx.fillText(freq.toFixed(0), x, pad.t+pH+32);
+    }
+  });
+  ctx.fillStyle='#5a6070'; ctx.font='10px JetBrains Mono,monospace';
+  ctx.textAlign='left'; ctx.fillText('Hz',pad.l,H-2);
+  ctx.textAlign='right'; ctx.fillText('J_n(I)',pad.l-8,midY+4);
+}
+
+function drawWave() {
+  const cv = document.getElementById('wave-canvas');
+  const dpr = devicePixelRatio||1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,W,H);
+  const midY = H/2;
+  ctx.strokeStyle='#252a35'; ctx.lineWidth=0.5;
+  ctx.beginPath(); ctx.moveTo(0,midY); ctx.lineTo(W,midY); ctx.stroke();
+
+  const coeffs = getCoeffs(state.fc, state.ratio, state.I, state.N);
+  const norm = coeffs.reduce((s,c)=>s+Math.abs(c.jn),0)||1;
+  const steps = W*2;
+  const tMax = 3/state.fc;
+
+  ctx.beginPath(); ctx.strokeStyle='#7c6aff'; ctx.lineWidth=1.5;
+  for (let i=0; i<=steps; i++) {
+    const t = (i/steps)*tMax;
+    let y = 0;
+    for (const {jn,freq} of coeffs) y += jn*Math.sin(2*Math.PI*freq*t);
+    y /= norm;
+    const px = (i/steps)*W, py = midY - y*(H/2-6);
+    i===0 ? ctx.moveTo(px,py) : ctx.lineTo(px,py);
+  }
+  ctx.stroke();
+}
+
+function updateTable() {
+  const coeffs = getCoeffs(state.fc, state.ratio, state.I, state.N);
+  const totalE = coeffs.reduce((s,c)=>s+c.jn*c.jn,0)||1;
+  const sorted = [...coeffs].sort((a,b)=>Math.abs(b.jn)-Math.abs(a.jn));
+  document.getElementById('jn-body').innerHTML = sorted.map(({n,jn,freq})=>{
+    const cls = Math.abs(jn)<0.01?'small':jn>=0?'pos':'neg';
+    const e = (jn*jn/totalE*100).toFixed(1);
+    return `<tr><td>${n}</td><td>${freq.toFixed(1)}</td><td class="${cls}">${jn.toFixed(4)}</td><td style="color:var(--muted)">${e}%</td></tr>`;
+  }).join('');
+}
+
+function redraw() { drawSpectrum(); drawWave(); updateTable(); }
+
+// ════════════════════════════════════════════════════════════════
+// WEB AUDIO — síntesis en tiempo real con osciladores
+// ════════════════════════════════════════════════════════════════
+let _actx = null;
+function getAudioCtx() {
+  if (!_actx) _actx = new (window.AudioContext||window.webkitAudioContext)();
+  return _actx;
+}
+
+const activeVoices = {};  // key → { oscs:[], masterGain }
+
+function startNote(key, freq) {
+  if (activeVoices[key]) return;
+  const ctx = getAudioCtx();
+  if (ctx.state==='suspended') ctx.resume();
+
+  const {ratio,I,N,attack,decay,sustain} = state;
+  const fm = freq * ratio;
+  const coeffs = getCoeffs(freq, ratio, I, N);
+  const norm = coeffs.reduce((s,c)=>s+Math.abs(c.jn),0)||1;
+
+  const master = ctx.createGain();
+  master.connect(ctx.destination);
+  const now = ctx.currentTime;
+  master.gain.setValueAtTime(0, now);
+  master.gain.linearRampToValueAtTime(0.7, now+attack);
+  master.gain.linearRampToValueAtTime(0.7*sustain, now+attack+decay);
+
+  const oscs = coeffs
+    .filter(c=>c.freq>0)
+    .map(({jn,freq:f})=>{
+      const osc = ctx.createOscillator();
+      const g   = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      g.gain.value = jn/norm;
+      osc.connect(g); g.connect(master);
+      osc.start(now);
+      return osc;
+    });
+
+  activeVoices[key] = {oscs, master, freq};
+}
+
+function stopNote(key) {
+  const v = activeVoices[key];
+  if (!v) return;
+  const ctx = getAudioCtx();
+  const now = ctx.currentTime;
+  const rel = state.release;
+  v.master.gain.cancelScheduledValues(now);
+  v.master.gain.setValueAtTime(v.master.gain.value, now);
+  v.master.gain.linearRampToValueAtTime(0, now+rel);
+  v.oscs.forEach(o => o.stop(now+rel+0.05));
+  delete activeVoices[key];
+}
+
+// ════════════════════════════════════════════════════════════════
+// BOTÓN "TOCAR NOTA ACTUAL" — dispara y suelta sola
+// ════════════════════════════════════════════════════════════════
+function playCurrent() {
+  const key = '__btn__';
+  stopNote(key);
+  startNote(key, state.fc);
+  const st = document.getElementById('status');
+  st.className = 'playing';
+  st.textContent = `▶ fc=${state.fc.toFixed(1)} Hz  fm=${(state.fc*state.ratio).toFixed(1)} Hz  I=${state.I.toFixed(1)}`;
+  // auto-release según ADSR
+  const dur = state.attack + state.decay + 0.3;
+  setTimeout(()=>{ stopNote(key); st.className=''; st.textContent='Listo'; }, dur*1000);
+}
+
+// ════════════════════════════════════════════════════════════════
+// TECLADO PIANO
+// ════════════════════════════════════════════════════════════════
+const NOTES = [
+  {name:'C4', freq:261.63, black:false, kb:'Q', wi:0},
+  {name:'D4', freq:293.66, black:false, kb:'W', wi:1},
+  {name:'E4', freq:329.63, black:false, kb:'E', wi:2},
+  {name:'F4', freq:349.23, black:false, kb:'R', wi:3},
+  {name:'G4', freq:392.00, black:false, kb:'T', wi:4},
+  {name:'A4', freq:440.00, black:false, kb:'Y', wi:5},
+  {name:'B4', freq:493.88, black:false, kb:'U', wi:6},
+  {name:'C5', freq:523.25, black:false, kb:'I', wi:7},
+  {name:'D5', freq:587.33, black:false, kb:'O', wi:8},
+  {name:'E5', freq:659.25, black:false, kb:'P', wi:9},
+  {name:'C#4',freq:277.18, black:true,  kb:'A', aw:0},
+  {name:'D#4',freq:311.13, black:true,  kb:'S', aw:1},
+  {name:'F#4',freq:369.99, black:true,  kb:'D', aw:3},
+  {name:'G#4',freq:415.30, black:true,  kb:'F', aw:4},
+  {name:'A#4',freq:466.16, black:true,  kb:'G', aw:5},
+  {name:'C#5',freq:554.37, black:true,  kb:'H', aw:7},
+  {name:'D#5',freq:622.25, black:true,  kb:'J', aw:8},
+];
+const W_KEY = 38;
+const kbMap = {};
+
+function buildKeyboard() {
+  const kb = document.getElementById('keyboard');
+  const whites = NOTES.filter(n=>!n.black).length;
+  kb.style.width = (whites*W_KEY)+'px';
+
+  NOTES.filter(n=>!n.black).forEach(note=>{
+    kb.appendChild(makeKey(note));
+    kbMap[note.kb] = note;
+    note._el = kb.lastChild;
+  });
+  NOTES.filter(n=>n.black).forEach(note=>{
+    const el = makeKey(note);
+    el.style.left = (note.aw*W_KEY + W_KEY*0.62)+'px';
+    el.style.top  = '0';
+    kb.appendChild(el);
+    kbMap[note.kb] = note;
+    note._el = el;
+  });
+}
+
+function makeKey(note) {
+  const d = document.createElement('div');
+  d.className = 'key'+(note.black?' black':'');
+  d.innerHTML = `<span class="key-note">${note.name}</span><span class="key-kb">${note.kb}</span>`;
+  d.addEventListener('mousedown', e=>{ e.preventDefault(); pressNote(note); });
+  d.addEventListener('mouseup',   ()=>releaseNote(note));
+  d.addEventListener('mouseleave',()=>releaseNote(note));
+  // touch
+  d.addEventListener('touchstart', e=>{ e.preventDefault(); pressNote(note); }, {passive:false});
+  d.addEventListener('touchend',   e=>{ e.preventDefault(); releaseNote(note); }, {passive:false});
+  return d;
+}
+
+function pressNote(note) {
+  if (note._pressed) return;
+  note._pressed = true;
+  note._el.classList.add('active');
+  startNote(note.kb, note.freq);
+  state.fc = note.freq;
+  document.getElementById('sl-fc').value = note.freq;
+  document.getElementById('val-fc').textContent = Math.round(note.freq);
+  const st = document.getElementById('status');
+  st.className='playing';
+  st.textContent=`♪ ${note.name}  fc=${note.freq.toFixed(1)} Hz  fm=${(note.freq*state.ratio).toFixed(1)} Hz  I=${state.I.toFixed(1)}`;
+  if (!_raf) _raf = requestAnimationFrame(()=>{ _raf=null; redraw(); });
+}
+
+function releaseNote(note) {
+  if (!note._pressed) return;
+  note._pressed = false;
+  note._el.classList.remove('active');
+  stopNote(note.kb);
+  if (Object.keys(activeVoices).length===0) {
+    document.getElementById('status').className='';
+    document.getElementById('status').textContent='Listo — toca Q…P / A…J o haz clic en el piano';
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// TECLADO FÍSICO
+// ════════════════════════════════════════════════════════════════
+const held = new Set();
+document.addEventListener('keydown', e=>{
+  if (e.repeat || e.target.tagName==='INPUT') return;
+  const note = kbMap[e.key.toUpperCase()];
+  if (!note || held.has(e.key)) return;
+  held.add(e.key);
+  pressNote(note);
+});
+document.addEventListener('keyup', e=>{
+  const note = kbMap[e.key.toUpperCase()];
+  if (!note) return;
+  held.delete(e.key);
+  releaseNote(note);
+});
+
+// ════════════════════════════════════════════════════════════════
+// RATIO PRESETS
+// ════════════════════════════════════════════════════════════════
+document.querySelectorAll('.ratio-pill').forEach(p=>{
+  p.addEventListener('click',()=>{
+    document.querySelectorAll('.ratio-pill').forEach(x=>x.classList.remove('active'));
+    p.classList.add('active');
+    const r = parseFloat(p.dataset.r);
+    state.ratio = r;
+    document.getElementById('sl-ratio').value = r;
+    document.getElementById('val-ratio').textContent = r.toFixed(2);
+    if (!_raf) _raf = requestAnimationFrame(()=>{ _raf=null; redraw(); });
+  });
+});
+
+// ════════════════════════════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════════════════════════════
+window.addEventListener('load',()=>{ buildKeyboard(); redraw(); });
+window.addEventListener('resize', ()=>{
+  if (!_raf) _raf = requestAnimationFrame(()=>{ _raf=null; redraw(); });
+});
+</script>
+</body>
+</html>
